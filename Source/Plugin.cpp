@@ -40,8 +40,8 @@ public:
         auto addBank=[&p](int model) {
             for(int i=0;i<controls::count(model);++i) {
                 auto attributes=juce::AudioParameterFloatAttributes()
-                    .withStringFromValueFunction([i](float v,int) { return controls::display(i,v); })
-                    .withValueFromStringFunction([i](const juce::String& text) { return static_cast<float>(controls::parse(i,text)); });
+                    .withStringFromValueFunction([model,i](float v,int) { return controls::display(model,i,v); })
+                    .withValueFromStringFunction([model,i](const juce::String& text) { return static_cast<float>(controls::parse(model,i,text)); });
                 p.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{controls::id(model,i),1},
                     controls::modelName(model)+" "+controls::name(model,i),juce::NormalisableRange<float>(0,1),controls::defaultValue(model,i),attributes));
             }
@@ -432,7 +432,7 @@ public:
         selector.onChange=[this] { if(selector.getSelectedId()>0) bindModel(selector.getSelectedId()-1); };
         bindModel(processor.selectedModel());
         reset.setComponentID("resetParameters");
-        reset.setButtonText("RESET TO DEFAULT"); reset.setTooltip("Reset only the selected model to the Airwindows defaults.");
+        reset.setButtonText("RESET TO DEFAULT"); reset.setTooltip("Reset only the selected model to its plugin defaults.");
         reset.onClick=[this] {
             const auto model=processor.selectedModel();
             for(int i=0;i<controls::count(model);++i) {
@@ -532,6 +532,11 @@ public:
         const int rows=controls::twoRows(shownModel)?2:1;
         for(int row=0;row<rows;++row) for(int j=0;j<columns;++j)
             g.drawText(juce::String(controls::name(shownModel,controls::gridIndex(shownModel,row,j))).toUpperCase(),start+j*spacing,row==0?367:544,width,22,juce::Justification::centred);
+        if(shownModel==0) {
+            g.setColour(cream.withAlpha(.75f)); g.setFont(juce::FontOptions(10.f));
+            g.drawText("LEFT: 100% EXPANSION",start+3*spacing,529,width,12,juce::Justification::centred);
+            g.drawText("RIGHT: 100% COMPRESSION",start+3*spacing,542,width,12,juce::Justification::centred);
+        }
         if(rows==2) { g.setColour(cream.withAlpha(.12f)); g.drawHorizontalLine(542,118,862); }
         else {
             g.setColour(cream.withAlpha(.1f)); g.drawHorizontalLine(555,138,842);
@@ -568,8 +573,8 @@ private:
             slider.setName(controls::name(model,i));
             slider.setTooltip(juce::String(controls::tip(model,i))+" Double-click to reset.");
             attachments[static_cast<size_t>(i)]=std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(processor.state,controls::id(model,i),slider);
-            slider.textFromValueFunction=[i](double v) { return controls::display(i,v); };
-            slider.valueFromTextFunction=[i](const juce::String& text) { return controls::parse(i,text); };
+            slider.textFromValueFunction=[model,i](double v) { return controls::display(model,i,v); };
+            slider.valueFromTextFunction=[model,i](const juce::String& text) { return controls::parse(model,i,text); };
             slider.setDoubleClickReturnValue(true,controls::defaultValue(model,i)); slider.updateText();
         }
         gainLinkAttachment=std::make_unique<GainLinkAttachment>(

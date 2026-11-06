@@ -14,7 +14,7 @@ inline juce::String inputId(int model) { return prefix(model)+"inputTrim"; }
 inline juce::String outputId(int model) { return prefix(model)+"outputTrim"; }
 inline juce::String linkId(int model) { return prefix(model)+"linkIO"; }
 inline float defaultValue(int model,int index) {
-    constexpr std::array<std::array<float,maxParameters>,modelCount> values{{{1.f,.382f,.618f,1.f},{0.f,1.f,0.f,0.f},{.5f,.5f,.5f,0.f},{1.f,.5f,.5f,.5f,1.f,.5f,.5f,.5f,.5f,1.f},{1.f,.5f,.5f,.5f,0.f,.5f,.5f,.5f},{.5f,.5f,.5f,.5f,.5f,.5f,.5f,.5f,1.f,.5f},{1.f,.5f,.5f,0.f}}};
+    constexpr std::array<std::array<float,maxParameters>,modelCount> values{{{1.f,.382f,.618f,.5f},{0.f,1.f,0.f,0.f},{.5f,.5f,.5f,0.f},{1.f,.5f,.5f,.5f,1.f,.5f,.5f,.5f,.5f,1.f},{1.f,.5f,.5f,.5f,0.f,.5f,.5f,.5f},{.5f,.5f,.5f,.5f,.5f,.5f,.5f,.5f,1.f,.5f},{1.f,.5f,.5f,0.f}}};
     return values[static_cast<size_t>(model)][static_cast<size_t>(index)];
 }
 inline bool twoRows(int model) { return count(model)>4; }
@@ -42,7 +42,7 @@ inline const char* description(int model) {
 }
 inline const char* defaultsText(int model) {
     constexpr std::array<const char*,modelCount> text{
-        "Defaults: Threshold 100%  /  Attack 38.2%  /  Release 61.8%  /  Inv/Wet 100%",
+        "Defaults: Threshold 100%  /  Attack 38.2%  /  Release 61.8%  /  Inv/Wet 0% (dry)",
         "Defaults: Compression 0%  /  Ratio 100%",
         "Defaults: Compression 50%  /  Speed 50%  /  Dry/Wet 50%",
         "Defaults: Fire/Stone thresholds 100%  /  Ratio 100%  /  Other controls 50%",
@@ -57,7 +57,7 @@ inline juce::String tip(int model,int index) {
             "Original normalized threshold. The 100% default activates the algorithm's native compression bypass.",
             "Original attack mapping; default 38.2%. Normalized control, not milliseconds.",
             "Original release mapping; default 61.8%. Normalized control, not milliseconds.",
-            "Original inverse/dry/compressed mapping: 0% inverse dynamics, 50% dry, 100% compressed. The native threshold bypass still applies."};
+            "Bipolar blend: -100% full expansion (left), 0% dry (12 o’clock, default), +100% full compression (right). The native threshold bypass still applies."};
         return tips[static_cast<size_t>(index)];
     }
     if(model==1) return index==0?"Original Pressure6 compression control. Default 0%. The original nonlinear output blend is retained.":
@@ -73,6 +73,15 @@ inline juce::String tip(int model,int index) {
         "Original dry/wet blend before the original ClipOnly2 stage. Default 50%. Use Original A/B to hear untouched input."};
     return tips[static_cast<size_t>(index)];
 }
-inline juce::String display(int,double v) { return juce::String(v*100.,1)+" %"; }
-inline double parse(int,const juce::String& text) { return juce::jlimit(0.,1.,text.getDoubleValue()/100.); }
+inline juce::String display(int model,int index,double v) {
+    if(model==0 && index==3) {
+        const auto amount=v*200.-100.;
+        return (amount>0.?juce::String("+"):juce::String())+juce::String(amount,1)+" %";
+    }
+    return juce::String(v*100.,1)+" %";
+}
+inline double parse(int model,int index,const juce::String& text) {
+    if(model==0 && index==3) return juce::jlimit(0.,1.,(text.getDoubleValue()+100.)/200.);
+    return juce::jlimit(0.,1.,text.getDoubleValue()/100.);
+}
 }

@@ -24,11 +24,11 @@ alongside AirEq; AirEq sessions and binaries are separate.
 All native controls retain the original 0–1 mappings, displayed as percentages.
 These are not invented dB thresholds, attack/release times, frequency readouts or
 conventional numerical ratios. Tooltips describe the controls. Double-click a
-knob to restore its upstream default, or type a percentage below it.
+knob to restore its plugin default, or type a percentage below it.
 
 | Model | Native controls | Defaults |
 | --- | --- | --- |
-| Dynamics3 | Threshold, Attack, Release, Inv/Wet | 100%, 38.2%, 61.8%, 100% |
+| Dynamics3 | Threshold, Attack, Release, Inv/Wet | 100%, 38.2%, 61.8%, 0% (dry) |
 | Pressure6 | Compression, Ratio | 0%, 100% |
 | BeziComp | Compression, Speed, Dry/Wet | 50%, 50%, 50% |
 | StoneFireComp | Fire threshold/attack/release/level; Stone threshold/attack/release/level; Range; Ratio | Both thresholds and Ratio 100%; other controls 50% |
@@ -38,7 +38,7 @@ knob to restore its upstream default, or type a percentage below it.
 
 **Dynamics3:** the original 100% Threshold default activates the algorithm's own
 compression bypass. Lower Threshold to engage its dynamics. Inv/Wet retains the
-native inverse/dry/compressed mapping; 50% is dry when the dynamics are active.
+native inverse/dry/compressed mapping, displayed as a bipolar percentage: −100% is full expansion (left), 0% is dry (12 o’clock), and +100% is full compression (right). The plugin default and double-click/reset value are 0% (native 0.5); the upstream engine itself is unchanged. Existing saved values and automation retain their native mapping.
 The native threshold bypass still applies to all Inv/Wet settings.
 [Expansion meter preview](docs/ui-dynamics3-expansion.png).
 
@@ -208,7 +208,7 @@ Linux binaries are development checks; release builds target Apple Silicon Macs.
 
 Reference tests compile untouched upstream source with matched noise seeds and
 cover both precisions, 44.1–192 kHz, silence, varied signal levels, parameter
-changes, variable block sizes and reset. Wrapper tests verify native defaults,
+changes, variable block sizes and reset. Wrapper tests verify plugin defaults,
 model routing, X2Buss fader automation with original host-block boundaries,
 trims/link gestures, latency/bypass, UI bindings, all three sizes, resets and
 session recall. Matching checks exercise each model's learning, fixed gain,
@@ -234,7 +234,7 @@ All seven engines passed 96 exact upstream comparisons each (672 total, maximum
 absolute error 0). LUFS analysis matched independent libebur128 results at
 44.1/48/96/192 kHz. Gain-reduction tests cover every model, calibration, expansion switching, native
 gates and exclusion of makeup/fader/clipping gain. All seven editors rendered at all three sizes; the screenshots
-above come from the actual editor at the upstream defaults. Wrapper checks
+above come from the actual editor at the plugin defaults. Wrapper checks
 include exact X2Buss float/double routing and native fader automation across
 original host-block boundaries.
 

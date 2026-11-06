@@ -238,7 +238,12 @@ int main() try {
             auto& slider=ui.slider(controls::name(model,i));
             slider.setValue(.31,juce::sendNotificationSync);
             require(close(parameter(*p,controls::id(model,i)).getValue(),.31),"Slider bound to wrong parameter bank");
-            require(close(slider.getValueFromText("75 %"),.75),"Typed percentage mapping wrong");
+            require(close(slider.getValueFromText("75 %"),model==0 && i==3?.875:.75),"Typed percentage mapping wrong");
+            if(model==0 && i==3) {
+                require(close(slider.getValueFromText("-100 %"),0) && close(slider.getValueFromText("0 %"),.5) && close(slider.getValueFromText("+100 %"),1),"Bipolar endpoints/centre wrong");
+                require(slider.getTextFromValue(0)=="-100.0 %" && slider.getTextFromValue(.5)=="0.0 %" && slider.getTextFromValue(1)=="+100.0 %","Bipolar display wrong");
+                require(close(parameter(*p,controls::id(model,i)).getValueForText("0 %"),.5),"Host bipolar mapping wrong");
+            }
             require(slider.isDoubleClickReturnEnabled() && close(slider.getDoubleClickReturnValue(),controls::defaultValue(model,i)),"Double-click reset default wrong");
         }
         for(auto* child:ui.panel().getChildren()) if(child->isVisible()) require(ui.panel().getLocalBounds().contains(child->getBounds()),"Control outside editor");
