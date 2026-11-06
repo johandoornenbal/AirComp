@@ -40,6 +40,7 @@ knob to restore its upstream default, or type a percentage below it.
 compression bypass. Lower Threshold to engage its dynamics. Inv/Wet retains the
 native inverse/dry/compressed mapping; 50% is dry when the dynamics are active.
 The native threshold bypass still applies to all Inv/Wet settings.
+[Expansion meter preview](docs/ui-dynamics3-expansion.png).
 
 **Pressure6:** its original nonlinear blend is retained, including at the 0%
 Compression default. No extra bypass or gain normalization is inserted.
@@ -93,11 +94,35 @@ perceived loudness, so gain linking does not replace LUFS matching.
 Select Small (75%), Medium (100%) or Large (125%) at the top right. The whole
 interface scales, and its size is saved per plugin instance.
 
-The analogue stereo output meters display the final audible sample peaks, after
-trims, matching and A/B. They use 120 ms attack, 450 ms release and a −60 dBFS
-floor. They are sample-peak displays, not VU, gain-reduction, loudness or true-peak
-meters. Stereo input/output; float and double processing. BeziComp and X2Buss
-report one sample of fixed latency; the other models report zero.
+## Gain reduction and expansion meters
+
+The analogue faces now show **native dynamics gain changes**, with 0 dB at rest.
+Reduction moves the needle left. The scale runs from 0 to 30 dB; the numerical
+readout continues to 60 dB and displays `>=60` above that limit. Display damping
+uses 30 ms attack and 250 ms release and does not affect audio.
+
+- Dynamics3, Pressure6, BeziComp, Pop3, X2Buss and Dynamics2 show Left/Right gain
+  reduction. Stereo-linked detectors naturally give matching readings.
+- **Dynamics3 inverse mode switches both faces to Expansion**, measuring the native
+  increase in gain. Normal compression mode switches them back to gain reduction.
+  Its native threshold bypass still produces 0 dB, including in inverse mode.
+- **StoneFireComp shows Fire and Stone** separately, taking the stronger stereo
+  reduction in each band. Its band-level gains are normalized out; the two meters
+  are not combined into a misleading broadband reduction value.
+- Pop3 and Dynamics2 readings include their native gate attenuation.
+
+These are peak gain-control-envelope readings per audio block, taken through
+read-only observers. They exclude makeup gain, EQ, fader levels, nonlinear output
+color, clipping, wrapper Output trim and LUFS compensation. Dynamics3/BeziComp
+wet/dry blending and Pressure6's native output blend come afterwards, so the
+meters show the processed dynamics path even when mixed with dry audio. They
+continue during Original A/B because the native engine keeps running; host bypass
+returns them to 0 dB. Very brief native startup gain changes may appear as peaks.
+Opening an editor reads current block activity rather than an old held peak.
+
+The observer taps do not change any native audio calculation. Stereo input/output
+and float/double processing are retained. BeziComp and X2Buss report one sample
+of fixed latency; the other models report zero.
 
 ## LUFS comparison and matching
 
@@ -204,10 +229,11 @@ See [THIRD_PARTY.md](THIRD_PARTY.md) for attribution and source pins.
 
 ## Validation in this development instance
 
-Linux Release VST3 compilation passed with all ten CTest suites passing.
+Linux Release VST3 compilation passed with all eleven CTest suites passing.
 All seven engines passed 96 exact upstream comparisons each (672 total, maximum
 absolute error 0). LUFS analysis matched independent libebur128 results at
-44.1/48/96/192 kHz. All seven editors rendered at all three sizes; the screenshots
+44.1/48/96/192 kHz. Gain-reduction tests cover every model, calibration, expansion switching, native
+gates and exclusion of makeup/fader/clipping gain. All seven editors rendered at all three sizes; the screenshots
 above come from the actual editor at the upstream defaults. Wrapper checks
 include exact X2Buss float/double routing and native fader automation across
 original host-block boundaries.

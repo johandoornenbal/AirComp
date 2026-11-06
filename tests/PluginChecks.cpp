@@ -8,7 +8,7 @@
 #include "../Source/X2BussEngine.h"
 #include "../Source/Dynamics2Engine.h"
 
-#include "../Source/OutputMeter.h"
+#include "../Source/GainReductionMeter.h"
 #include "../Source/MeterBallistics.h"
 #include <iostream>
 #include <stdexcept>
@@ -148,15 +148,56 @@ template<class T> void bypassChecks(juce::AudioProcessor& p,int model,double rat
 }
 void meterChecks() {
     MeterBallistics meter;
-    require(meter.advance(1.f,1./60)<-40,"Meter attack jumps");
-    for(int i=0;i<90;++i) meter.advance(.5f,1./60);
-    require(std::abs(meter.getLevelDb()+6.0206f)<.05f,"Meter calibration wrong");
-    for(int i=0;i<360;++i) meter.advance(0,1./60);
-    require(meter.getLevelDb()<=-60,"Meter never rests");
-    MeterBallistics a,b;
-    for(int i=0;i<60;++i) a.advance(.5f,1./60);
-    for(int i=0;i<20;++i) { b.advance(.5f,.01); b.advance(.5f,.04); }
-    require(std::abs(a.getLevelDb()-b.getLevelDb())<.001,"Meter depends on timer jitter");
+    require(meter.getReductionDb()==0,"GR meter must rest at zero");
+    meter.advance(12,1./60); require(meter.getReductionDb()>0 && meter.getReductionDb()<12,"GR meter attack wrong");
+    for(int i=0;i<120;++i) meter.advance(12,1./60);
+    require(std::abs(meter.getReductionDb()-12)<.01,"GR display calibration wrong");
+    for(int i=0;i<240;++i) meter.advance(0,1./60);
+    require(meter.getReductionDb()==0,"Stopped GR meter failed to return to zero");
+}
+void meterBridgeChecks() {
+    auto run=[](float outputTrim,bool original) {
+        std::unique_ptr<juce::AudioProcessor> p(createPluginFilter()); select(*p,2);
+        parameter(*p,controls::id(2,0)).setValueNotifyingHost(.8f);
+        parameter(*p,controls::id(2,1)).setValueNotifyingHost(.75f);
+        auto& out=parameter(*p,controls::outputId(2)); out.setValueNotifyingHost(out.convertTo0to1(outputTrim));
+        parameter(*p,controls::originalId(2)).setValueNotifyingHost(original?1.f:0.f);
+        p->setProcessingPrecision(juce::AudioProcessor::doublePrecision); p->prepareToPlay(48000,256);
+        juce::AudioBuffer<double> b(2,256); juce::MidiBuffer midi;
+        for(int block=0;block<120;++block) {
+            for(int c=0;c<2;++c) for(int i=0;i<256;++i) b.setSample(c,i,.8*std::sin((block*256+i)*.13));
+            p->processBlock(b,midi);
+        }
+        UI ui(*p);
+        auto& left=dynamic_cast<GainReductionMeter&>(ui.component("gainReductionLeft"));
+        auto& right=dynamic_cast<GainReductionMeter&>(ui.component("gainReductionRight"));
+        require(!left.isExpansion() && left.getReductionDb()>1,"Native GR did not reach editor");
+        require(close(left.getReductionDb(),right.getReductionDb()),"Linked BeziComp detector should show equal GR");
+        return left.getReductionDb();
+    };
+    for(bool expansion:{false,true}) {
+        std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
+        parameter(*p,controls::id(0,0)).setValueNotifyingHost(expansion?.6f:.1f);
+        parameter(*p,controls::id(0,3)).setValueNotifyingHost(expansion?0.f:1.f);
+        p->setProcessingPrecision(juce::AudioProcessor::doublePrecision); p->prepareToPlay(48000,256);
+        juce::AudioBuffer<double> b(2,256); juce::MidiBuffer midi;
+        for(int block=0;block<120;++block) {
+            for(int c=0;c<2;++c) for(int i=0;i<256;++i) b.setSample(c,i,.8*std::sin((block*256+i)*.13));
+            p->processBlock(b,midi);
+        }
+        UI ui(*p); auto& meter=dynamic_cast<GainReductionMeter&>(ui.component("gainReductionLeft"));
+        require(meter.isExpansion()==expansion && meter.getReductionDb()>1,"Dynamics3 did not switch compression/expansion metering");
+        if(expansion) {
+            juce::Image image(juce::Image::ARGB,ui.editor->getWidth(),ui.editor->getHeight(),true);
+            juce::Graphics g(image); ui.editor->paintEntireComponent(g,true);
+            auto out=juce::File::getCurrentWorkingDirectory().getChildFile("ui-Dynamics3-expansion.png").createOutputStream();
+            require(out!=nullptr,"Cannot write expansion preview"); out->setPosition(0); out->truncate();
+            require(juce::PNGImageFormat().writeImageToStream(image,*out),"Expansion preview failed");
+        }
+    }
+    const auto plain=run(0,false);
+    require(close(plain,run(12,false)),"Output trim changed compression GR");
+    require(close(plain,run(-12,true)),"Original A/B or output trim changed native GR");
 }
 int main() try {
     juce::ScopedJuceInitialiser_GUI init;
@@ -185,7 +226,7 @@ int main() try {
         compare<Dynamics2Engine,float>(*p,6,rate); compare<Dynamics2Engine,double>(*p,6,rate);
 
     }
-    meterChecks(); trimChecks();
+    meterChecks(); meterBridgeChecks(); trimChecks();
     UI ui(*p);
     for(int model:{0,1,2,3,4,5,6,0}) {
         ui.selectModel(model);

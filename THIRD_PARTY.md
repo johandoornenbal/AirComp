@@ -10,8 +10,10 @@ retained unchanged under `third_party/airwindows/`, with the upstream MIT licens
 Copyright Chris Johnson / Airwindows.
 
 The corresponding `Source/*Engine.*` files adapt VST2 metadata/state management
-to standalone C++ engines. Their float/double processing bodies are unchanged
-apart from class/type names in method signatures. Initialization is exposed as
+to standalone C++ engines. Their original float/double audio calculations are unchanged. Clearly marked
+read-only gain-observer blocks are added to the adapted copies for metering;
+removing those blocks reproduces the original processing bodies apart from
+class/type names. Exact upstream comparisons verify unchanged audio output. Initialization is exposed as
 `reset(sampleRate)`, normalized setters clamp to 0–1, and per-instance noise seeds
 are fixed at `0x12345678` / `0x87654321` for deterministic tests. This changes noise/
 dither sequences relative to an arbitrary randomly seeded upstream instance.
@@ -31,6 +33,20 @@ The wrapper reports that delay and aligns dry A/B and host bypass by one sample.
 The other engines report zero fixed latency. No additional delay, limiter,
 normalization, EQ, compressor or algorithm-switch crossfade is inserted into the
 native processing path. Wrapper trims and learned LUFS gain are separate stages.
+
+## Dynamics metering
+
+`GainReductionTap` observes native gain-control coefficients without writing to
+native DSP state or audio samples. It accumulates peak reduction (or peak gain
+increase for Dynamics3 inverse/expansion mode) within each original host block.
+Dynamics3 captures the consecutive old/new gain factors; Pressure6 captures the
+old gain and the updated squared gain, excluding its threshold makeup. BeziComp
+uses its Bezier control gain before makeup and wet/dry mixing. StoneFireComp
+normalizes the Fire/Stone branch gains and reports each band's stronger stereo
+reduction. Pop3 and Dynamics2 include their native gate coefficients. X2Buss uses
+its fast/slow Bezier compression gain before fader, Console color and clipping.
+Readings are not input/output level ratios. The GUI converts the coefficients to
+dB and applies display-only damping. No DSP source in `third_party` is modified.
 
 ## AirEq / Tape / ButterComp UI and utilities
 

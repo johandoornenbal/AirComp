@@ -1,6 +1,9 @@
 #include "Dynamics2Engine.h"
 void Dynamics2Engine::reset(double sampleRate) {
     rate=sampleRate;
+    // GR observer begin
+    grMeter.beginBlock();
+    // GR observer end
 	A = 1.0;
 	B = 0.5;
 	C = 0.5;
@@ -26,6 +29,9 @@ void Dynamics2Engine::setParameter(int index,float value) {
 }
 void Dynamics2Engine::processReplacing(float **inputs, float **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     float* in1  =  inputs[0];
     float* in2  =  inputs[1];
     float* out1 = outputs[0];
@@ -107,6 +113,9 @@ void Dynamics2Engine::processReplacing(float **inputs, float **outputs, int samp
 		double CBASL = (bezCompS[bez_BL]+(CBSL*(1.0-bezCompS[bez_cycle]))+(BASL*bezCompS[bez_cycle]))*0.5;
 		double CBAMax = fmax(CBASL,CBAFL); if (CBAMax > 0.0) CBAMax = 1.0/CBAMax;
 		double CBAFade = ((CBASL*-CBAMax)+(CBAFL*CBAMax)+1.0)*0.5;
+		// GR observer begin
+		const double grLeft=bezCThresh>0.?1.0-fmin(((CBASL*(1.0-CBAFade))+(CBAFL*CBAFade))*bezCThresh,1.0):1.;
+		// GR observer end
 		if (bezCThresh > 0.0) inputSampleL *= 1.0-(fmin(((CBASL*(1.0-CBAFade))+(CBAFL*CBAFade))*bezCThresh,1.0));
 		
 		double CBFR = (bezCompF[bez_CR]*(1.0-bezCompF[bez_cycle]))+(bezCompF[bez_BR]*bezCompF[bez_cycle]);
@@ -118,6 +127,11 @@ void Dynamics2Engine::processReplacing(float **inputs, float **outputs, int samp
 		CBAMax = fmax(CBASR,CBAFR); if (CBAMax > 0.0) CBAMax = 1.0/CBAMax;
 		CBAFade = ((CBASR*-CBAMax)+(CBAFR*CBAMax)+1.0)*0.5;
 		if (bezCThresh > 0.0) inputSampleR *= 1.0-(fmin(((CBASR*(1.0-CBAFade))+(CBAFR*CBAFade))*bezCThresh,1.0));
+		// GR observer begin
+		const double grRight=bezCThresh>0.?1.0-fmin(((CBASR*(1.0-CBAFade))+(CBAFR*CBAFade))*bezCThresh,1.0):1.;
+		const double grGate=(bezGate<1.0 && gate>0.0)?bezGate:1.;
+		grMeter.observe(grLeft*grGate,grRight*grGate);
+		// GR observer end
 		
 		if (bezGate < 1.0 && gate > 0.0) {inputSampleL *= bezGate; inputSampleR *= bezGate;}
 		
@@ -142,6 +156,9 @@ void Dynamics2Engine::processReplacing(float **inputs, float **outputs, int samp
 
 void Dynamics2Engine::processDoubleReplacing(double **inputs, double **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     double* in1  =  inputs[0];
     double* in2  =  inputs[1];
     double* out1 = outputs[0];
@@ -223,6 +240,9 @@ void Dynamics2Engine::processDoubleReplacing(double **inputs, double **outputs, 
 		double CBASL = (bezCompS[bez_BL]+(CBSL*(1.0-bezCompS[bez_cycle]))+(BASL*bezCompS[bez_cycle]))*0.5;
 		double CBAMax = fmax(CBASL,CBAFL); if (CBAMax > 0.0) CBAMax = 1.0/CBAMax;
 		double CBAFade = ((CBASL*-CBAMax)+(CBAFL*CBAMax)+1.0)*0.5;
+		// GR observer begin
+		const double grLeft=bezCThresh>0.?1.0-fmin(((CBASL*(1.0-CBAFade))+(CBAFL*CBAFade))*bezCThresh,1.0):1.;
+		// GR observer end
 		if (bezCThresh > 0.0) inputSampleL *= 1.0-(fmin(((CBASL*(1.0-CBAFade))+(CBAFL*CBAFade))*bezCThresh,1.0));
 		
 		double CBFR = (bezCompF[bez_CR]*(1.0-bezCompF[bez_cycle]))+(bezCompF[bez_BR]*bezCompF[bez_cycle]);
@@ -234,6 +254,11 @@ void Dynamics2Engine::processDoubleReplacing(double **inputs, double **outputs, 
 		CBAMax = fmax(CBASR,CBAFR); if (CBAMax > 0.0) CBAMax = 1.0/CBAMax;
 		CBAFade = ((CBASR*-CBAMax)+(CBAFR*CBAMax)+1.0)*0.5;
 		if (bezCThresh > 0.0) inputSampleR *= 1.0-(fmin(((CBASR*(1.0-CBAFade))+(CBAFR*CBAFade))*bezCThresh,1.0));
+		// GR observer begin
+		const double grRight=bezCThresh>0.?1.0-fmin(((CBASR*(1.0-CBAFade))+(CBAFR*CBAFade))*bezCThresh,1.0):1.;
+		const double grGate=(bezGate<1.0 && gate>0.0)?bezGate:1.;
+		grMeter.observe(grLeft*grGate,grRight*grGate);
+		// GR observer end
 		
 		if (bezGate < 1.0 && gate > 0.0) {inputSampleL *= bezGate; inputSampleR *= bezGate;}
 		

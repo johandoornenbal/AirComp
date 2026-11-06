@@ -1,26 +1,21 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
-
-// Smooth the displayed dB/needle position only. Never used in the audio path.
+// Display damping only; never part of audio processing.
 class MeterBallistics {
 public:
-    static constexpr double attackSeconds=0.12;
-    static constexpr double releaseSeconds=0.45;
-    void resetPeak(float peak) { db=peakDb(peak); }
-    float advance(float peak,double elapsedSeconds) {
+    static constexpr double attackSeconds=.03,releaseSeconds=.25;
+    void reset(float value=0) { db=clamp(value); }
+    float advance(float reductionDb,double elapsedSeconds) {
         if(!std::isfinite(elapsedSeconds) || elapsedSeconds<=0) return db;
-        const float target=peakDb(peak);
-        const double timeConstant=target>db?attackSeconds:releaseSeconds;
-        const double amount=-std::expm1(-elapsedSeconds/timeConstant);
-        db+=static_cast<float>(amount*static_cast<double>(target-db));
-        if(db<-59.95f && target<=-60.f) db=-60.f;
+        const auto target=clamp(reductionDb);
+        const auto tau=target>db?attackSeconds:releaseSeconds;
+        db+=static_cast<float>(-std::expm1(-elapsedSeconds/tau)*(target-db));
+        if(db<.005f && target==0.f) db=0;
         return db;
     }
-    float getLevelDb() const { return db; }
+    float getReductionDb() const { return db; }
 private:
-    static float peakDb(float peak) {
-        return std::isfinite(peak) && peak>0.001f?20.f*std::log10(peak):-60.f;
-    }
-    float db=-60;
+    static float clamp(float value) { return std::isfinite(value)?std::clamp(value,0.f,60.f):0.f; }
+    float db=0;
 };

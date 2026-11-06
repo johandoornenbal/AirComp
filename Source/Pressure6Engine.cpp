@@ -1,6 +1,9 @@
 #include "Pressure6Engine.h"
 void Pressure6Engine::reset(double sampleRate) {
     rate=sampleRate;
+    // GR observer begin
+    grMeter.beginBlock();
+    // GR observer end
 	A = 0.0;
 	B = 1.0;
 	
@@ -21,6 +24,9 @@ void Pressure6Engine::setParameter(int index,float value) {
 }
 void Pressure6Engine::processReplacing(float **inputs, float **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     float* in1  =  inputs[0];
     float* in2  =  inputs[1];
     float* out1 = outputs[0];
@@ -46,6 +52,9 @@ void Pressure6Engine::processReplacing(float **inputs, float **outputs, int samp
 		double inputSample = fabs(inputSampleL);
 		if (fabs(inputSampleR) > inputSample) inputSample = fabs(inputSampleR);
 		
+		// GR observer begin
+		const double grPrevious=muComp;
+		// GR observer end
 		inputSample *= (muComp/threshold);
 		inputSampleL *= (muComp/threshold);
 		inputSampleR *= (muComp/threshold);
@@ -61,6 +70,10 @@ void Pressure6Engine::processReplacing(float **inputs, float **outputs, int samp
 			muComp /= (muSpd*muSpd);
 		}
 		muComp = fmax(fmin(muComp,1.0),threshold);
+		// GR observer begin
+		const double grGain=grPrevious*muComp*muComp;
+		grMeter.observe(grGain,grGain);
+		// GR observer end
 		inputSample *= (muComp*muComp);
 		inputSampleL *= (muComp*muComp);
 		inputSampleR *= (muComp*muComp);
@@ -90,6 +103,9 @@ void Pressure6Engine::processReplacing(float **inputs, float **outputs, int samp
 
 void Pressure6Engine::processDoubleReplacing(double **inputs, double **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     double* in1  =  inputs[0];
     double* in2  =  inputs[1];
     double* out1 = outputs[0];
@@ -115,6 +131,9 @@ void Pressure6Engine::processDoubleReplacing(double **inputs, double **outputs, 
 		double inputSample = fabs(inputSampleL);
 		if (fabs(inputSampleR) > inputSample) inputSample = fabs(inputSampleR);
 		
+		// GR observer begin
+		const double grPrevious=muComp;
+		// GR observer end
 		inputSample *= (muComp/threshold);
 		inputSampleL *= (muComp/threshold);
 		inputSampleR *= (muComp/threshold);
@@ -130,6 +149,10 @@ void Pressure6Engine::processDoubleReplacing(double **inputs, double **outputs, 
 			muComp /= (muSpd*muSpd);
 		}
 		muComp = fmax(fmin(muComp,1.0),threshold);
+		// GR observer begin
+		const double grGain=grPrevious*muComp*muComp;
+		grMeter.observe(grGain,grGain);
+		// GR observer end
 		inputSample *= (muComp*muComp);
 		inputSampleL *= (muComp*muComp);
 		inputSampleR *= (muComp*muComp);

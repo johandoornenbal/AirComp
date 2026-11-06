@@ -1,6 +1,9 @@
 #include "BeziCompEngine.h"
 void BeziCompEngine::reset(double sampleRate) {
     rate=sampleRate;
+    // GR observer begin
+    grMeter.beginBlock();
+    // GR observer end
 	A = 0.5;
 	B = 0.5;
 	C = 0.5;
@@ -31,6 +34,9 @@ void BeziCompEngine::setParameter(int index,float value) {
 }
 void BeziCompEngine::processReplacing(float **inputs, float **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     float* in1  =  inputs[0];
     float* in2  =  inputs[1];
     float* out1 = outputs[0];
@@ -71,6 +77,10 @@ void BeziCompEngine::processReplacing(float **inputs, float **outputs, int sampl
 		double BAL = (bezComp[bez_BL]*(1.0-bezComp[bez_cycle]))+(bezComp[bez_AL]*bezComp[bez_cycle]);
 		double CBAL = (bezComp[bez_BL]+(CBL*(1.0-bezComp[bez_cycle]))+(BAL*bezComp[bez_cycle]))*0.5;
 		
+		// GR observer begin
+		const double grGain=1.0-fmin(CBAL*bezCThresh,1.0);
+		grMeter.observe(grGain,grGain);
+		// GR observer end
 		inputSampleL *= 1.0-(fmin(CBAL*bezCThresh,1.0));
 		inputSampleL *= bezMakeUp;
 		inputSampleR *= 1.0-(fmin(CBAL*bezCThresh,1.0));
@@ -136,6 +146,9 @@ void BeziCompEngine::processReplacing(float **inputs, float **outputs, int sampl
 
 void BeziCompEngine::processDoubleReplacing(double **inputs, double **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     double* in1  =  inputs[0];
     double* in2  =  inputs[1];
     double* out1 = outputs[0];
@@ -176,6 +189,10 @@ void BeziCompEngine::processDoubleReplacing(double **inputs, double **outputs, i
 		double BAL = (bezComp[bez_BL]*(1.0-bezComp[bez_cycle]))+(bezComp[bez_AL]*bezComp[bez_cycle]);
 		double CBAL = (bezComp[bez_BL]+(CBL*(1.0-bezComp[bez_cycle]))+(BAL*bezComp[bez_cycle]))*0.5;
 		
+		// GR observer begin
+		const double grGain=1.0-fmin(CBAL*bezCThresh,1.0);
+		grMeter.observe(grGain,grGain);
+		// GR observer end
 		inputSampleL *= 1.0-(fmin(CBAL*bezCThresh,1.0));
 		inputSampleL *= bezMakeUp;
 		inputSampleR *= 1.0-(fmin(CBAL*bezCThresh,1.0));

@@ -10,7 +10,7 @@
 #include <atomic>
 #include "CompControls.h"
 
-#include "OutputMeter.h"
+#include "GainReductionMeter.h"
 #include "MeterBallistics.h"
 #include "GainLinkAttachment.h"
 #include "CompLevelMatch.h"
@@ -72,7 +72,7 @@ public:
         dryFloat.setSize(2,juce::jmax(maximumBlockSize,65536));
         dryDouble.setSize(2,juce::jmax(maximumBlockSize,65536));
         dryHistory={};
-        activeModel=selectedModel(); setLatencySamples(controls::latency(activeModel)); peaks[0]=0; peaks[1]=0;
+        activeModel=selectedModel(); setLatencySamples(controls::latency(activeModel)); reductions[0]=0; reductions[1]=0; latestReductions[0]=0; latestReductions[1]=0;
         meterTimeoutSeconds.store(juce::jmax(.15,2.0*maximumBlockSize/rate),std::memory_order_relaxed);
         meterSequence.fetch_add(1,std::memory_order_release);
         inputSmooth.reset(rate,.02); outputSmooth.reset(rate,.02);
@@ -112,6 +112,7 @@ public:
         T* data[]{left,right};
         if constexpr (std::is_same_v<T,float>) e.processReplacing(data,data,count);
         else e.processDoubleReplacing(data,data,count);
+        publishReduction(e.gainReduction());
         gainSmooth.setTargetValue(targetGain(model));
         blendSmooth.setTargetValue(original[static_cast<size_t>(model)]->load()>.5f?0.:1.);
         for(int i=0;i<count;++i) {
@@ -133,7 +134,7 @@ public:
         }
         progress=loudness.seconds();
     }
-    void releaseResources() override { peaks[0]=0; peaks[1]=0; meterSequence.fetch_add(1,std::memory_order_release); }
+    void releaseResources() override { reductions[0]=0; reductions[1]=0; latestReductions[0]=0; latestReductions[1]=0; meterSequence.fetch_add(1,std::memory_order_release); }
     bool isBusesLayoutSupported(const BusesLayout& b) const override {
         return b.getMainInputChannelSet()==juce::AudioChannelSet::stereo()
             && b.getMainOutputChannelSet()==juce::AudioChannelSet::stereo();
@@ -155,13 +156,14 @@ public:
 
             default: break;
         }
-        publishMeters(b);
     }
-    template<class T> void publishMeters(juce::AudioBuffer<T>& b) {
+    void publishReduction(const GainReductionReading& reading) {
+        if(meterExpansion.exchange(reading.expansion)!=reading.expansion) { reductions[0]=0; reductions[1]=0; latestReductions[0]=0; latestReductions[1]=0; }
         for(int c=0;c<2;++c) {
-            const auto peak=static_cast<float>(b.getMagnitude(c,0,b.getNumSamples()));
-            auto old=peaks[c].load(std::memory_order_relaxed);
-            while(old<peak && !peaks[c].compare_exchange_weak(old,peak,std::memory_order_relaxed)) {}
+            const auto db=GainReductionTap::decibels(reading.gain[static_cast<size_t>(c)],reading.expansion);
+            latestReductions[c]=db;
+            auto old=reductions[c].load(std::memory_order_relaxed);
+            while(old<db && !reductions[c].compare_exchange_weak(old,db,std::memory_order_relaxed)) {}
         }
         meterSequence.fetch_add(1,std::memory_order_release);
     }
@@ -177,7 +179,7 @@ public:
                 const auto dry=alignedDry(b.getSample(0,i),b.getSample(1,i),delay);
                 b.setSample(0,i,static_cast<T>(dry[0])); b.setSample(1,i,static_cast<T>(dry[1]));
             }
-            publishMeters(b);
+            reductions[0]=0; reductions[1]=0; latestReductions[0]=0; latestReductions[1]=0; meterExpansion=false; meterSequence.fetch_add(1,std::memory_order_release);
         }
     }
     void processBlockBypassed(juce::AudioBuffer<float>& b,juce::MidiBuffer&) override { bypass(b); }
@@ -254,13 +256,15 @@ public:
     std::atomic<uint32_t> matchRevision{0};
     std::atomic<int> uiSize{2};
     juce::AudioProcessorValueTreeState state;
-    std::atomic<float> peaks[2]{};
+    std::atomic<float> reductions[2]{},latestReductions[2]{};
+    std::atomic<bool> meterExpansion{false};
     std::atomic<uint32_t> meterSequence{0};
     std::atomic<double> meterTimeoutSeconds{.15};
 private:
     void syncModel(int model) {
         if(model!=activeModel) {
             loudness.cancel(); learning=false; progress=0; learnResult=0;
+            reductions[0]=0; reductions[1]=0; latestReductions[0]=0; latestReductions[1]=0; meterExpansion=false;
             // Reset only the entering engine, on the audio thread, without allocation.
             switch(model) {
                 case 0: engine.reset(sampleRate); break;
@@ -444,12 +448,18 @@ public:
         reset.setColour(juce::TextButton::buttonColourId,style::ink);
         reset.setColour(juce::TextButton::textColourOffId,style::gold);
         addAndMakeVisible(leftMeter); addAndMakeVisible(rightMeter);
+        leftMeter.setComponentID("gainReductionLeft"); rightMeter.setComponentID("gainReductionRight");
+        leftMeter.setChannelName(processor.selectedModel()==3?"FIRE (MAX L/R)":"LEFT");
+        rightMeter.setChannelName(processor.selectedModel()==3?"STONE (MAX L/R)":"RIGHT");
         lastMeterSequence=processor.meterSequence.load(std::memory_order_acquire);
         for(int c=0;c<2;++c) {
-            targets[static_cast<size_t>(c)]=processor.peaks[c].exchange(0,std::memory_order_relaxed);
-            ballistics[static_cast<size_t>(c)].resetPeak(targets[static_cast<size_t>(c)]);
+            processor.reductions[c].exchange(0,std::memory_order_relaxed);
+            targets[static_cast<size_t>(c)]=processor.latestReductions[c].load(std::memory_order_relaxed);
+            ballistics[static_cast<size_t>(c)].reset(targets[static_cast<size_t>(c)]);
         }
-        leftMeter.setLevelDb(ballistics[0].getLevelDb()); rightMeter.setLevelDb(ballistics[1].getLevelDb());
+        leftMeter.setReductionDb(ballistics[0].getReductionDb()); rightMeter.setReductionDb(ballistics[1].getReductionDb());
+        const bool expansion=processor.selectedModel()==0 && processor.state.getRawParameterValue(controls::id(0,3))->load()<=.499999f;
+        leftMeter.setExpansion(expansion); rightMeter.setExpansion(expansion);
         lastMeterTime=juce::Time::getMillisecondCounterHiRes();
         addAndMakeVisible(sizeChoice);
         sizeChoice.setComponentID("uiSize"); sizeChoice.setName("Interface size");
@@ -509,7 +519,7 @@ public:
         g.drawText("COMP",426,193,128,54,juce::Justification::centred);
         g.setColour(muted); g.setFont(juce::FontOptions(10.f));
         g.drawText("STEREO",426,256,128,18,juce::Justification::centred);
-        g.drawText("SAMPLE PEAK",426,275,128,18,juce::Justification::centred);
+        g.drawText((shownModel==0 && leftMeter.isExpansion())?"EXPANSION":"ENVELOPE GR",426,275,128,18,juce::Justification::centred);
         g.setColour(gold); g.setFont(juce::FontOptions(10.f));
         g.drawText("INPUT",48,327,62,26,juce::Justification::left);
         g.drawText("OUTPUT",600,327,65,26,juce::Justification::left);
@@ -541,7 +551,15 @@ private:
         gainLinkAttachment.reset();
         enableMatchAttachment.reset(); originalAttachment.reset();
         for(auto& attachment:attachments) attachment.reset();
+        if(shownModel>=0) {
+            processor.reductions[0].exchange(0); processor.reductions[1].exchange(0);
+            lastMeterSequence=processor.meterSequence.load(std::memory_order_acquire);
+        }
         shownModel=model;
+        leftMeter.setChannelName(model==3?"FIRE (MAX L/R)":"LEFT");
+        rightMeter.setChannelName(model==3?"STONE (MAX L/R)":"RIGHT");
+        targets.fill(0); for(auto& meter:ballistics) meter.reset();
+        leftMeter.setReductionDb(0); rightMeter.setReductionDb(0);
         linkToggle.setVisible(true);
         for(int i=0;i<controls::maxParameters;++i) {
             auto& slider=knobs[static_cast<size_t>(i)];
@@ -592,22 +610,29 @@ private:
         }
         bindModel(processor.selectedModel());
         refreshMatch();
+        const bool expansion=shownModel==0 && processor.state.getRawParameterValue(controls::id(0,3))->load()<=.499999f;
+        if(leftMeter.isExpansion()!=expansion) {
+            if(processor.meterExpansion.load()!=expansion) { processor.reductions[0].exchange(0); processor.reductions[1].exchange(0); }
+            targets.fill(0); for(auto& meter:ballistics) meter.reset();
+            leftMeter.setReductionDb(0); rightMeter.setReductionDb(0);
+        }
+        leftMeter.setExpansion(expansion); rightMeter.setExpansion(expansion);
         const auto now=juce::Time::getMillisecondCounterHiRes();
         const auto elapsed=(now-lastMeterTime)*.001;
         lastMeterTime=now;
         const auto sequence=processor.meterSequence.load(std::memory_order_acquire);
         if(sequence!=lastMeterSequence) {
             lastMeterSequence=sequence; idleSeconds=0;
-            for(int c=0;c<2;++c) targets[static_cast<size_t>(c)]=processor.peaks[c].exchange(0,std::memory_order_relaxed);
+            for(int c=0;c<2;++c) targets[static_cast<size_t>(c)]=processor.reductions[c].exchange(0,std::memory_order_relaxed);
         } else {
             idleSeconds+=elapsed;
             if(idleSeconds>processor.meterTimeoutSeconds.load(std::memory_order_relaxed)) targets.fill(0);
         }
         for(size_t c=0;c<2;++c) ballistics[c].advance(targets[c],elapsed);
-        leftMeter.setLevelDb(ballistics[0].getLevelDb()); rightMeter.setLevelDb(ballistics[1].getLevelDb());
+        leftMeter.setReductionDb(ballistics[0].getReductionDb()); rightMeter.setReductionDb(ballistics[1].getReductionDb());
         repaint(48,139,884,183);
     }
-    OutputMeter leftMeter{"LEFT"},rightMeter{"RIGHT"};
+    GainReductionMeter leftMeter{"LEFT"},rightMeter{"RIGHT"};
     CompProcessor& processor;
     style::Look look;
     std::array<juce::Slider,controls::maxParameters> knobs;

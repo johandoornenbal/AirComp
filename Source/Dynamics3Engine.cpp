@@ -1,6 +1,9 @@
 #include "Dynamics3Engine.h"
 void Dynamics3Engine::reset(double sampleRate) {
     rate=sampleRate;
+    // GR observer begin
+    grMeter.beginBlock();
+    // GR observer end
 	A = 1.0;
 	B = 0.382;
 	C = 0.618;
@@ -25,6 +28,9 @@ void Dynamics3Engine::setParameter(int index,float value) {
 }
 void Dynamics3Engine::processReplacing(float **inputs, float **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     float* in1  =  inputs[0];
     float* in2  =  inputs[1];
     float* out1 = outputs[0];
@@ -47,6 +53,9 @@ void Dynamics3Engine::processReplacing(float **inputs, float **outputs, int samp
 	double invDry = pow(1.0-(fabs(D-0.5)*2.0),1.6180339887498949);
 	bool compress = (D > 0.499999);
 	bool compBypass = (bezThresh > 4.236);
+	// GR observer begin
+	if (!compress) grMeter.setExpansion();
+	// GR observer end
 	//end Dynamics3	
 
     while (--sampleFrames >= 0)
@@ -56,6 +65,9 @@ void Dynamics3Engine::processReplacing(float **inputs, float **outputs, int samp
 		if (fabs(inputSampleL)<1.18e-23) inputSampleL = fpdL * 1.18e-17;
 		if (fabs(inputSampleR)<1.18e-23) inputSampleR = fpdR * 1.18e-17;
 		
+		// GR observer begin
+		const double grPrevious=bezComp[bez_comp];
+		// GR observer end
 		if (!compBypass) {
 			//begin Dynamics3
 			double dryCompL = inputSampleL;
@@ -77,6 +89,10 @@ void Dynamics3Engine::processReplacing(float **inputs, float **outputs, int samp
 			double X = bezComp[bez_cycle];
 			bezComp[bez_comp] = bezComp[bez_B]+(bezComp[bez_C]*(1.0-X)*(1.0-X))+(bezComp[bez_B]*2.0*(1.0-X)*X)+(bezComp[bez_A]*X*X);
 			bezComp[bez_comp] = ((1.0-(fmin(bezComp[bez_comp],0.9999))));
+			// GR observer begin
+			if (compress) grMeter.observe(grPrevious*bezComp[bez_comp],grPrevious*bezComp[bez_comp]);
+            else grMeter.observe(1.0/bezComp[bez_comp],1.0/bezComp[bez_comp]);
+			// GR observer end
 			if (compress) {
 				inputSampleL = inputSampleL*(1.0-invDry)*bezComp[bez_comp]*bezThresh;
 				inputSampleL = fmax(fmin(inputSampleL,2.305929007734908),-2.305929007734908);
@@ -149,6 +165,9 @@ void Dynamics3Engine::processReplacing(float **inputs, float **outputs, int samp
 
 void Dynamics3Engine::processDoubleReplacing(double **inputs, double **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     double* in1  =  inputs[0];
     double* in2  =  inputs[1];
     double* out1 = outputs[0];
@@ -171,6 +190,9 @@ void Dynamics3Engine::processDoubleReplacing(double **inputs, double **outputs, 
 	double invDry = pow(1.0-(fabs(D-0.5)*2.0),1.6180339887498949);
 	bool compress = (D > 0.499999);
 	bool compBypass = (bezThresh > 4.236);
+	// GR observer begin
+	if (!compress) grMeter.setExpansion();
+	// GR observer end
 	//end Dynamics3	
 
     while (--sampleFrames >= 0)
@@ -180,6 +202,9 @@ void Dynamics3Engine::processDoubleReplacing(double **inputs, double **outputs, 
 		if (fabs(inputSampleL)<1.18e-23) inputSampleL = fpdL * 1.18e-17;
 		if (fabs(inputSampleR)<1.18e-23) inputSampleR = fpdR * 1.18e-17;
 		
+		// GR observer begin
+		const double grPrevious=bezComp[bez_comp];
+		// GR observer end
 		if (!compBypass) {
 			//begin Dynamics3
 			double dryCompL = inputSampleL;
@@ -201,6 +226,10 @@ void Dynamics3Engine::processDoubleReplacing(double **inputs, double **outputs, 
 			double X = bezComp[bez_cycle];
 			bezComp[bez_comp] = bezComp[bez_B]+(bezComp[bez_C]*(1.0-X)*(1.0-X))+(bezComp[bez_B]*2.0*(1.0-X)*X)+(bezComp[bez_A]*X*X);
 			bezComp[bez_comp] = ((1.0-(fmin(bezComp[bez_comp],0.9999))));
+			// GR observer begin
+			if (compress) grMeter.observe(grPrevious*bezComp[bez_comp],grPrevious*bezComp[bez_comp]);
+            else grMeter.observe(1.0/bezComp[bez_comp],1.0/bezComp[bez_comp]);
+			// GR observer end
 			if (compress) {
 				inputSampleL = inputSampleL*(1.0-invDry)*bezComp[bez_comp]*bezThresh;
 				inputSampleL = fmax(fmin(inputSampleL,2.305929007734908),-2.305929007734908);

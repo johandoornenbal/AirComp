@@ -1,6 +1,9 @@
 #include "StoneFireCompEngine.h"
 void StoneFireCompEngine::reset(double sampleRate) {
     rate=sampleRate;
+    // GR observer begin
+    grMeter.beginBlock();
+    // GR observer end
 	A = 1.0;
 	B = 0.5;
 	C = 0.5;
@@ -40,6 +43,9 @@ void StoneFireCompEngine::setParameter(int index,float value) {
 }
 void StoneFireCompEngine::processReplacing(float **inputs, float **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     float* in1  =  inputs[0];
     float* in2  =  inputs[1];
     float* out1 = outputs[0];
@@ -161,6 +167,14 @@ void StoneFireCompEngine::processReplacing(float **inputs, float **outputs, int 
 		if (stoneCompR > stoneCompL) stoneCompR -= (stoneCompR * compSAttack);
 		stoneCompL = fmax(fmin(stoneCompL,1.0),0.0);
 		stoneCompR = fmax(fmin(stoneCompR,1.0),0.0);
+		// GR observer begin
+		// Normalize branch levels away; show the stronger stereo reduction per band.
+		const double grFireBase=((1.0-compRatio)*firePad)+(compRatio*fireGain);
+		const double grStoneBase=((1.0-compRatio)*stonePad)+(compRatio*stoneGain);
+		const double grFire=grFireBase>0.?(((1.0-compRatio)*firePad)+(fmin(fireCompL,fireCompR)*compRatio*fireGain))/grFireBase:1.;
+		const double grStone=grStoneBase>0.?(((1.0-compRatio)*stonePad)+(fmin(stoneCompL,stoneCompR)*compRatio*stoneGain))/grStoneBase:1.;
+		grMeter.observe(grFire,grStone);
+		// GR observer end
 		stoneL *= (((1.0-compRatio)*stonePad)+(stoneCompL*compRatio*stoneGain));
 		stoneR *= (((1.0-compRatio)*stonePad)+(stoneCompR*compRatio*stoneGain));
 		
@@ -188,6 +202,9 @@ void StoneFireCompEngine::processReplacing(float **inputs, float **outputs, int 
 
 void StoneFireCompEngine::processDoubleReplacing(double **inputs, double **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     double* in1  =  inputs[0];
     double* in2  =  inputs[1];
     double* out1 = outputs[0];
@@ -309,6 +326,14 @@ void StoneFireCompEngine::processDoubleReplacing(double **inputs, double **outpu
 		if (stoneCompR > stoneCompL) stoneCompR -= (stoneCompR * compSAttack);
 		stoneCompL = fmax(fmin(stoneCompL,1.0),0.0);
 		stoneCompR = fmax(fmin(stoneCompR,1.0),0.0);
+		// GR observer begin
+		// Normalize branch levels away; show the stronger stereo reduction per band.
+		const double grFireBase=((1.0-compRatio)*firePad)+(compRatio*fireGain);
+		const double grStoneBase=((1.0-compRatio)*stonePad)+(compRatio*stoneGain);
+		const double grFire=grFireBase>0.?(((1.0-compRatio)*firePad)+(fmin(fireCompL,fireCompR)*compRatio*fireGain))/grFireBase:1.;
+		const double grStone=grStoneBase>0.?(((1.0-compRatio)*stonePad)+(fmin(stoneCompL,stoneCompR)*compRatio*stoneGain))/grStoneBase:1.;
+		grMeter.observe(grFire,grStone);
+		// GR observer end
 		stoneL *= (((1.0-compRatio)*stonePad)+(stoneCompL*compRatio*stoneGain));
 		stoneR *= (((1.0-compRatio)*stonePad)+(stoneCompR*compRatio*stoneGain));
 		

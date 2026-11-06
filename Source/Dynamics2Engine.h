@@ -1,6 +1,7 @@
 #pragma once
 // Adapted from Airwindows Dynamics2 (MIT). Processing bodies are unchanged.
 #include <cstdint>
+#include "GainReduction.h"
 #include <cmath>
 #include <algorithm>
 class Dynamics2Engine {
@@ -10,8 +11,10 @@ public:
     void setParameter(int index,float value);
     void processReplacing(float** inputs,float** outputs,int sampleFrames);
     void processDoubleReplacing(double** inputs,double** outputs,int sampleFrames);
+    GainReductionReading gainReduction() const { return grMeter.reading(); }
     double getSampleRate() const { return rate; }
 private:
+    GainReductionTap grMeter;
     double rate=44100.;
     float A=.5f;
     float B=.5f;

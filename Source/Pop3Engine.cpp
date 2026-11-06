@@ -1,6 +1,9 @@
 #include "Pop3Engine.h"
 void Pop3Engine::reset(double sampleRate) {
     rate=sampleRate;
+    // GR observer begin
+    grMeter.beginBlock();
+    // GR observer end
 	A = 1.0;
 	B = 0.5;
 	C = 0.5;
@@ -34,6 +37,9 @@ void Pop3Engine::setParameter(int index,float value) {
 }
 void Pop3Engine::processReplacing(float **inputs, float **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     float* in1  =  inputs[0];
     float* in2  =  inputs[1];
     float* out1 = outputs[0];
@@ -76,6 +82,10 @@ void Pop3Engine::processReplacing(float **inputs, float **outputs, int sampleFra
 		if (popGate < 0.0) popGate = 0.0;
 		popCompL = fmax(fmin(popCompL,1.0),0.0);
 		popCompR = fmax(fmin(popCompR,1.0),0.0);
+		// GR observer begin
+		const double grGate=popGate<M_PI_2?((1.0-gateRatio)+(sin(popGate)*gateRatio)):1.;
+		grMeter.observe(((1.0-compRatio)+(popCompL*compRatio))*grGate,((1.0-compRatio)+(popCompR*compRatio))*grGate);
+		// GR observer end
 		inputSampleL *= ((1.0-compRatio)+(popCompL*compRatio));
 		inputSampleR *= ((1.0-compRatio)+(popCompR*compRatio));
 		if (popGate < M_PI_2) {
@@ -104,6 +114,9 @@ void Pop3Engine::processReplacing(float **inputs, float **outputs, int sampleFra
 
 void Pop3Engine::processDoubleReplacing(double **inputs, double **outputs, int sampleFrames) 
 {
+	// GR observer begin
+	grMeter.beginBlock();
+	// GR observer end
     double* in1  =  inputs[0];
     double* in2  =  inputs[1];
     double* out1 = outputs[0];
@@ -146,6 +159,10 @@ void Pop3Engine::processDoubleReplacing(double **inputs, double **outputs, int s
 		if (popGate < 0.0) popGate = 0.0;
 		popCompL = fmax(fmin(popCompL,1.0),0.0);
 		popCompR = fmax(fmin(popCompR,1.0),0.0);
+		// GR observer begin
+		const double grGate=popGate<M_PI_2?((1.0-gateRatio)+(sin(popGate)*gateRatio)):1.;
+		grMeter.observe(((1.0-compRatio)+(popCompL*compRatio))*grGate,((1.0-compRatio)+(popCompR*compRatio))*grGate);
+		// GR observer end
 		inputSampleL *= ((1.0-compRatio)+(popCompL*compRatio));
 		inputSampleR *= ((1.0-compRatio)+(popCompR*compRatio));
 		if (popGate < M_PI_2) {

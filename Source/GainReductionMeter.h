@@ -1,22 +1,19 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// Read-only output display. It never feeds back into audio processing.
-class OutputMeter final : public juce::Component {
+// Read-only gain-reduction display. It never feeds back into audio processing.
+class GainReductionMeter final : public juce::Component {
 public:
-    explicit OutputMeter(juce::String channelName) : channel(std::move(channelName)) {
-        setTitle("Output level " + channel);
-        setDescription("Post-compressor sample peak in dBFS, with a damped needle; not a VU or gain reduction meter");
+    explicit GainReductionMeter(juce::String channelName) : channel(std::move(channelName)) {
+        setTitle("Gain reduction " + channel);
+        setDescription("Native dynamics gain reduction in dB; excludes makeup gain, clipping, trims and LUFS compensation");
         setAccessible(true);
     }
-    void setPeak(float linearPeak) {
-        setLevelDb(juce::Decibels::gainToDecibels(juce::jmax(0.f,linearPeak),-60.f));
-    }
-    void setLevelDb(float levelDb) {
-        db=juce::jmax(-60.f,levelDb);
-        repaint();
-    }
-    float getLevelDb() const { return db; }
+    void setChannelName(juce::String name) { channel=std::move(name); setTitle("Gain reduction "+channel); repaint(); }
+    void setExpansion(bool value) { expansion=value; setTitle((expansion?"Expansion ":"Gain reduction ")+channel); repaint(); }
+    bool isExpansion() const { return expansion; }
+    void setReductionDb(float value) { db=std::isfinite(value)?juce::jlimit(0.f,60.f,value):0.f; repaint(); }
+    float getReductionDb() const { return db; }
     void paint(juce::Graphics& g) override {
         auto bounds=getLocalBounds().toFloat();
         g.setColour(juce::Colours::black.withAlpha(.4f));
@@ -29,15 +26,15 @@ public:
         juce::Graphics::ScopedSaveState clip(g); g.reduceClipRegion(face.toNearestInt());
         const float cx=bounds.getCentreX(),cy=bounds.getHeight()-25.f;
         const float radius=juce::jmin(bounds.getWidth()*.385f,bounds.getHeight()*.65f);
-        auto angleFor=[](float value) { return juce::jmap(juce::jlimit(-60.f,0.f,value),-60.f,0.f,-.98f,.98f); };
+        auto angleFor=[](float value) { return juce::jmap(juce::jlimit(0.f,30.f,value),0.f,30.f,.98f,-.98f); };
         auto point=[cx,cy](float angle,float distance) { return juce::Point<float>{cx+std::sin(angle)*distance,cy-std::cos(angle)*distance}; };
-        juce::Path arc; arc.addCentredArc(cx,cy,radius,radius,0,angleFor(-60),angleFor(0),true);
+        juce::Path arc; arc.addCentredArc(cx,cy,radius,radius,0,angleFor(30),angleFor(0),true);
         g.setColour(juce::Colour(0xff5a5141)); g.strokePath(arc,juce::PathStrokeType(1));
-        for(int value=-60;value<=0;value+=3) {
-            const bool major=value%12==0 || value==-6;
+        for(int value=0;value<=30;value+=3) {
+            const bool major=value%6==0 || value==3;
             const auto angle=angleFor(static_cast<float>(value));
             const auto a=point(angle,radius),b=point(angle,radius+(major?10.f:5.f));
-            g.setColour(value>=-6?juce::Colour(0xffa44f3e):juce::Colour(0xff514a3d));
+            g.setColour(value>=24?juce::Colour(0xffa44f3e):juce::Colour(0xff514a3d));
             g.drawLine({a,b},major?1.3f:.7f);
             if(major) {
                 const auto centre=point(angle,radius+22);
@@ -46,7 +43,7 @@ public:
             }
         }
         g.setColour(juce::Colour(0xff706249)); g.setFont(juce::FontOptions(10.f));
-        g.drawText("OUTPUT / dBFS",0,static_cast<int>(cy-46),getWidth(),16,juce::Justification::centred);
+        g.drawText(expansion?"EXPANSION / dB":"GAIN REDUCTION / dB",0,static_cast<int>(cy-46),getWidth(),16,juce::Justification::centred);
         g.setFont(juce::FontOptions(12.f).withStyle("Bold"));
         g.drawText(channel,0,static_cast<int>(cy-27),getWidth(),16,juce::Justification::centred);
         const auto tip=point(angleFor(db),radius+7);
@@ -55,11 +52,12 @@ public:
         g.setColour(juce::Colour(0xff484639)); g.fillEllipse(cx-6,cy-6,12,12);
         g.setColour(juce::Colour(0xffb6aa88)); g.fillEllipse(cx-2,cy-2,4,4);
         g.setColour(juce::Colour(0xff675941)); g.setFont(juce::FontOptions(10.f));
-        g.drawText(db<=-60?"-inf dBFS":juce::String(db,1)+" dBFS",getWidth()-90,getHeight()-28,73,15,juce::Justification::right);
+        g.drawText((db>=60?juce::String(">=60"):juce::String(db,1))+(expansion?" dB EXP":" dB GR"),getWidth()-118,getHeight()-28,101,15,juce::Justification::right);
         juce::Path reflection; reflection.addTriangle(face.getX(),face.getY(),face.getRight(),face.getY(),face.getX(),face.getY()+face.getHeight()*.42f);
         g.setColour(juce::Colours::white.withAlpha(.14f)); g.fillPath(reflection);
     }
 private:
     juce::String channel;
-    float db=-60;
+    float db=0;
+    bool expansion=false;
 };
