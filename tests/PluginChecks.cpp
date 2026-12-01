@@ -7,6 +7,7 @@
 #include "../Source/Pop3Engine.h"
 #include "../Source/X2BussEngine.h"
 #include "../Source/Dynamics2Engine.h"
+#include "../Source/ADClip9Engine.h"
 
 #include "../Source/GainReductionMeter.h"
 #include "../Source/MeterBallistics.h"
@@ -199,12 +200,96 @@ void meterBridgeChecks() {
     require(close(plain,run(12,false)),"Output trim changed compression GR");
     require(close(plain,run(-12,true)),"Original A/B or output trim changed native GR");
 }
+template<class T> void clipRouting(double rate,ADClip9Engine::Mode mode) {
+    std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
+    require(parameter(*p,"clipEnabled").getValue()<.5f,"ADClip9 must default off");
+    select(*p,2);
+    parameter(*p,"clipEnabled").setValueNotifyingHost(1.f);
+    parameter(*p,"clipBoost").setValueNotifyingHost(.5f);
+    parameter(*p,"clipMatch").setValueNotifyingHost(.75f);
+    parameter(*p,"clipMode").setValueNotifyingHost(static_cast<float>(mode)*.5f);
+    parameter(*p,"clipCeiling").setValueNotifyingHost(.6f);
+    parameter(*p,"clipNoise").setValueNotifyingHost(.4f);
+    p->setProcessingPrecision(std::is_same_v<T,float>?juce::AudioProcessor::singlePrecision:juce::AudioProcessor::doublePrecision);
+    p->prepareToPlay(rate,513);
+    require(p->getLatencySamples()==2,"Clipper and compressor latency must add");
+
+    ADClip9Engine clip;
+    clip.reset(rate);
+    clip.setControls(.5f,.4f,.6f,.75f,mode);
+    BeziCompEngine compressor;
+    compressor.reset(rate);
+    for(int i=0;i<controls::count(2);++i) compressor.setParameter(i,controls::defaultValue(2,i));
+    juce::MidiBuffer midi;
+    for(int block=0;block<5;++block) {
+        juce::AudioBuffer<T> b(2,513),expected(2,513);
+        for(int ch=0;ch<2;++ch) for(int i=0;i<513;++i)
+            b.setSample(ch,i,static_cast<T>(.82*std::sin((block*513+i)*.013*(ch+1))));
+        expected.makeCopyOf(b);
+        p->processBlock(b,midi);
+        T* samples[]{expected.getWritePointer(0),expected.getWritePointer(1)};
+        if constexpr(std::is_same_v<T,float>) {
+            clip.processReplacing(samples,samples,513);
+            compressor.processReplacing(samples,samples,513);
+        } else {
+            clip.processDoubleReplacing(samples,samples,513);
+            compressor.processDoubleReplacing(samples,samples,513);
+        }
+        for(int ch=0;ch<2;++ch) for(int i=0;i<513;++i)
+            require(b.getSample(ch,i)==expected.getSample(ch,i),"Clipper must run before the compressor");
+    }
+    juce::AudioBuffer<T> bypassed(2,16);
+    bypassed.clear();
+    bypassed.setSample(0,4,T(.25));
+    p->processBlockBypassed(bypassed,midi);
+    require(bypassed.getSample(0,4)==T(0) && bypassed.getSample(0,6)==T(.25),"Host bypass must align both stages");
+    parameter(*p,"clipEnabled").setValueNotifyingHost(0.f);
+    p->processBlock(bypassed,midi);
+    require(p->getLatencySamples()==1,"Disabling ADClip9 must remove its latency");
+}
+
+void clipPreview() {
+    std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
+    UI ui(*p);
+    parameter(*p,"clipEnabled").setValueNotifyingHost(1.f);
+    parameter(*p,"clipMatch").setValueNotifyingHost(1.f/3);
+    parameter(*p,"clipMode").setValueNotifyingHost(.5f);
+    p->prepareToPlay(48000.,512);
+    juce::MidiBuffer midi;
+    for(int block=0;block<30;++block) {
+        juce::AudioBuffer<float> b(2,512);
+        for(int i=0;i<512;++i) {
+            const double t=static_cast<double>(block*512+i)/48000.;
+            const auto envelope=.08+.64*std::pow(.5+.5*std::cos(2*juce::MathConstants<double>::pi*(9*t-.18)),4);
+            const auto sample=static_cast<float>(envelope*(.8*std::sin(345*t)+.2*std::sin(709*t)));
+            b.setSample(0,i,sample); b.setSample(1,i,.91f*sample);
+        }
+        p->processBlock(b,midi);
+    }
+    juce::Thread::sleep(24);
+    juce::Timer::callPendingTimersSynchronously();
+    juce::Image image(juce::Image::ARGB,ui.editor->getWidth(),ui.editor->getHeight(),true);
+    juce::Graphics g(image);
+    ui.editor->paintEntireComponent(g,true);
+    auto out=juce::File::getCurrentWorkingDirectory().getChildFile("aircomp-adclip9-preview.png").createOutputStream();
+    require(out!=nullptr,"Cannot write ADClip9 preview");
+    out->setPosition(0); out->truncate();
+    require(juce::PNGImageFormat().writeImageToStream(image,*out),"ADClip9 preview failed");
+    juce::MemoryBlock bytes;
+    p->getStateInformation(bytes);
+    std::unique_ptr<juce::AudioProcessor> recalled(createPluginFilter());
+    recalled->setStateInformation(bytes.getData(),static_cast<int>(bytes.getSize()));
+    require(parameter(*recalled,"clipEnabled").getValue()>.5f
+        && close(parameter(*recalled,"clipMatch").getValue(),1.f/3)
+        && close(parameter(*recalled,"clipMode").getValue(),.5f),"Session lost ADClip9 settings");
+}
+
 int main() try {
     juce::ScopedJuceInitialiser_GUI init;
     std::unique_ptr<juce::AudioProcessor> p(createPluginFilter());
     require(p->getName()=="AirComp Studio","Wrong plugin identity");
     require(parameter(*p,"model").getValue()==0,"Dynamics3 is not the default");
-    require(p->getParameters().size()==77,"Unexpected parameter count");
+    require(p->getParameters().size()==83,"Unexpected parameter count");
     juce::StringArray ids; ids.add("model");
     for(int model=0;model<controls::modelCount;++model) {
         for(int i=0;i<controls::count(model);++i) {
@@ -226,6 +311,11 @@ int main() try {
         compare<Dynamics2Engine,float>(*p,6,rate); compare<Dynamics2Engine,double>(*p,6,rate);
 
     }
+    for(double rate:{44100.,48000.,96000.,192000.}) for(int mode=0;mode<3;++mode) {
+        clipRouting<float>(rate,static_cast<ADClip9Engine::Mode>(mode));
+        clipRouting<double>(rate,static_cast<ADClip9Engine::Mode>(mode));
+    }
+    clipPreview();
     meterChecks(); meterBridgeChecks(); trimChecks();
     UI ui(*p);
     for(int model:{0,1,2,3,4,5,6,0}) {
@@ -252,7 +342,7 @@ int main() try {
         for(int size:{1,2,3}) {
             sizes.setSelectedId(size,juce::sendNotificationSync);
             const auto scale=size==1?.75:size==3?1.25:1.;
-            require(ui.editor->getWidth()==juce::roundToInt(980*scale) && ui.editor->getHeight()==juce::roundToInt(830*scale),"Size selection failed");
+            require(ui.editor->getWidth()==juce::roundToInt(980*scale) && ui.editor->getHeight()==juce::roundToInt(1002*scale),"Size selection failed");
             ui.preview(model,size);
         }
         for(int i=0;i<controls::count(model);++i) ui.slider(controls::name(model,i)).setValue(.31,juce::sendNotificationSync);

@@ -6,6 +6,8 @@
 #include "Pop3Engine.h"
 #include "X2BussEngine.h"
 #include "Dynamics2Engine.h"
+#include "ADClip9Engine.h"
+#include "ClipWaveform.h"
 
 #include <atomic>
 #include "CompControls.h"
@@ -24,6 +26,12 @@ public:
         for(int model=0;model<controls::modelCount;++model)
             for(int i=0;i<controls::count(model);++i) values[static_cast<size_t>(model)][static_cast<size_t>(i)]=state.getRawParameterValue(controls::id(model,i));
         modelValue=state.getRawParameterValue("model");
+        clipEnabled=state.getRawParameterValue("clipEnabled");
+        clipBoost=state.getRawParameterValue("clipBoost");
+        clipNoise=state.getRawParameterValue("clipNoise");
+        clipCeiling=state.getRawParameterValue("clipCeiling");
+        clipMatch=state.getRawParameterValue("clipMatch");
+        clipMode=state.getRawParameterValue("clipMode");
         defaults=state.copyState();
         for(int model=0;model<controls::modelCount;++model) {
             matchEnabled[static_cast<size_t>(model)]=state.getRawParameterValue(controls::matchId(model));
@@ -63,6 +71,20 @@ public:
         };
         p.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"model",1},"Compressor model",controls::choices(),0));
         for(int model=0;model<controls::modelCount;++model) { addBank(model); addLink(model); addComparison(model); addTrims(model); }
+        p.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"clipEnabled",1},"ADClip9 Enable",false));
+        auto addClipControl=[&](const char* id,const char* name,float max,float initial,const char* suffix) {
+            auto attributes=juce::AudioParameterFloatAttributes()
+                .withStringFromValueFunction([suffix](float value,int) { return juce::String(value,1)+suffix; })
+                .withValueFromStringFunction([](const juce::String& value) { return value.getFloatValue(); });
+            p.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{id,1},name,
+                juce::NormalisableRange<float>(0,max),initial,attributes));
+        };
+        addClipControl("clipBoost","ADClip9 Boost",18,0," dB");
+        addClipControl("clipNoise","ADClip9 Noise",100,70," %");
+        addClipControl("clipCeiling","ADClip9 Ceiling",100,75," %");
+        addClipControl("clipMatch","ADClip9 Match",18,0," dB");
+        p.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"clipMode",1},"ADClip9 Mode",
+            juce::StringArray{"Boosted Output","Level-Matched Output","Difference Only"},0));
         return p;
     }
     int selectedModel() const { return juce::jlimit(0,controls::modelCount-1,juce::roundToInt(modelValue->load())); }
@@ -72,7 +94,9 @@ public:
         dryFloat.setSize(2,juce::jmax(maximumBlockSize,65536));
         dryDouble.setSize(2,juce::jmax(maximumBlockSize,65536));
         dryHistory={};
-        activeModel=selectedModel(); setLatencySamples(controls::latency(activeModel)); reductions[0]=0; reductions[1]=0; latestReductions[0]=0; latestReductions[1]=0;
+        clipper.reset(rate); clipWaveform.reset(rate); clipInput={};
+        clipActive=clipEnabled->load()>.5f;
+        activeModel=selectedModel(); syncLatency(); reductions[0]=0; reductions[1]=0; latestReductions[0]=0; latestReductions[1]=0;
         meterTimeoutSeconds.store(juce::jmax(.15,2.0*maximumBlockSize/rate),std::memory_order_relaxed);
         meterSequence.fetch_add(1,std::memory_order_release);
         inputSmooth.reset(rate,.02); outputSmooth.reset(rate,.02);
@@ -109,12 +133,14 @@ public:
             const auto gain=inputSmooth.getNextValue();
             if(gain<1. || gain>1.) { left[i]=static_cast<T>(left[i]*gain); right[i]=static_cast<T>(right[i]*gain); }
         }
+        if(clipActive) renderClip(left,right,count);
         T* data[]{left,right};
         if constexpr (std::is_same_v<T,float>) e.processReplacing(data,data,count);
         else e.processDoubleReplacing(data,data,count);
         publishReduction(e.gainReduction());
         gainSmooth.setTargetValue(targetGain(model));
         blendSmooth.setTargetValue(original[static_cast<size_t>(model)]->load()>.5f?0.:1.);
+        const auto delay=getLatencySamples();
         for(int i=0;i<count;++i) {
             const auto outputGain=outputSmooth.getNextValue();
             if(outputGain<1. || outputGain>1.) { left[i]=static_cast<T>(left[i]*outputGain); right[i]=static_cast<T>(right[i]*outputGain); }
@@ -122,7 +148,7 @@ public:
                 loudness.sample(dryL[i],dryR[i],left[i],right[i]);
                 if(loudness.complete()) { finishLearn(); gainSmooth.setTargetValue(targetGain(model)); }
             }
-            const auto aligned=alignedDry(dryL[i],dryR[i],controls::latency(model));
+            const auto aligned=alignedDry(dryL[i],dryR[i],delay);
             const auto gain=gainSmooth.getNextValue(),blend=blendSmooth.getNextValue();
             if(blend<=0) { left[i]=static_cast<T>(aligned[0]); right[i]=static_cast<T>(aligned[1]); }
             else if(blend>=1) {
@@ -144,6 +170,7 @@ public:
         if(b.getNumChannels()<2) { b.clear(); return; }
         const int model=selectedModel();
         syncModel(model);
+        syncClip();
         handleCommand(model);
         switch(model) {
             case 0: render(engine,b,model); break;
@@ -170,11 +197,13 @@ public:
     void processBlock(juce::AudioBuffer<float>& b,juce::MidiBuffer&) override { process(b); }
     void processBlock(juce::AudioBuffer<double>& b,juce::MidiBuffer&) override { process(b); }
     template<class T> void bypass(juce::AudioBuffer<T>& b) {
-        syncModel(selectedModel());
-        handleCommand(selectedModel());
+        const auto model=selectedModel();
+        syncModel(model);
+        syncClip();
+        handleCommand(model);
         if(b.getNumChannels()>=2 && b.getNumSamples()>0) {
             // Host bypass must retain the same fixed latency as the active engine.
-            const auto delay=controls::latency(selectedModel());
+            const auto delay=getLatencySamples();
             for(int i=0;i<b.getNumSamples();++i) {
                 const auto dry=alignedDry(b.getSample(0,i),b.getSample(1,i),delay);
                 b.setSample(0,i,static_cast<T>(dry[0])); b.setSample(1,i,static_cast<T>(dry[1]));
@@ -260,6 +289,7 @@ public:
     std::atomic<bool> meterExpansion{false};
     std::atomic<uint32_t> meterSequence{0};
     std::atomic<double> meterTimeoutSeconds{.15};
+    ClipWaveform clipWaveform;
 private:
     void syncModel(int model) {
         if(model!=activeModel) {
@@ -277,8 +307,54 @@ private:
 
                 default: break;
             }
-            setLatencySamples(controls::latency(model));
             activeModel=model;
+        }
+    }
+    void syncLatency() {
+        const auto delay=controls::latency(activeModel)+(clipActive?ADClip9Engine::latency:0);
+        if(getLatencySamples()!=delay) setLatencySamples(delay);
+    }
+    void syncClip() {
+        const bool enabled=clipEnabled->load()>.5f;
+        if(enabled!=clipActive) {
+            clipActive=enabled;
+            clipper.reset(sampleRate);
+            clipWaveform.reset(sampleRate);
+            clipInput={};
+        }
+        syncLatency();
+    }
+    template<class T> void renderClip(T* left,T* right,int count) {
+        const float boost=clipBoost->load()/18.f;
+        const float match=clipMatch->load()/18.f;
+        const auto mode=static_cast<ADClip9Engine::Mode>(juce::roundToInt(clipMode->load()));
+        clipper.setControls(boost,clipNoise->load()/100.f,clipCeiling->load()/100.f,match,mode);
+        auto processChunk=[&](T* l,T* r,int n) {
+            T* data[]{l,r};
+            if constexpr(std::is_same_v<T,float>) clipper.processReplacing(data,data,n);
+            else clipper.processDoubleReplacing(data,data,n);
+        };
+        if(!clipWaveform.observing.load(std::memory_order_relaxed)) {
+            processChunk(left,right,count);
+            return;
+        }
+        const bool matched=mode==ADClip9Engine::Mode::matched;
+        const bool difference=mode==ADClip9Engine::Mode::difference;
+        const auto gain=std::pow(10.,(matched?match:boost)*18./20.);
+        std::array<T,256> beforeL,beforeR;
+        for(int offset=0;offset<count;) {
+            const auto n=std::min(count-offset,static_cast<int>(beforeL.size()));
+            std::copy_n(left+offset,n,beforeL.begin());
+            std::copy_n(right+offset,n,beforeR.begin());
+            processChunk(left+offset,right+offset,n);
+            for(int i=0;i<n;++i) {
+                // Undo the selected monitoring transform for the scope only.
+                const auto wetL=left[offset+i]*(matched || difference?gain:1.)+(difference?clipInput[0]:0.);
+                const auto wetR=right[offset+i]*(matched || difference?gain:1.)+(difference?clipInput[1]:0.);
+                clipWaveform.add(clipInput[0],clipInput[1],wetL,wetR);
+                clipInput={beforeL[static_cast<size_t>(i)]*gain,beforeR[static_cast<size_t>(i)]*gain};
+            }
+            offset+=n;
         }
     }
     void finishLearn() {
@@ -317,6 +393,11 @@ private:
     juce::SmoothedValue<double> gainSmooth{1.},blendSmooth{1.};
     std::array<std::atomic<float>*,controls::modelCount> matchEnabled{},original{};
     uint32_t notifiedRevision=0;
+    ADClip9Engine clipper;
+    std::atomic<float> *clipEnabled=nullptr,*clipBoost=nullptr,*clipNoise=nullptr,*clipCeiling=nullptr;
+    std::atomic<float> *clipMatch=nullptr,*clipMode=nullptr;
+    std::array<double,2> clipInput{};
+    bool clipActive=false;
     Dynamics3Engine engine;
     Pressure6Engine engine1;
     BeziCompEngine engine2;
@@ -372,9 +453,13 @@ public:
 };
 }
 
+#include "ClipperPanel.h"
+
 class CompPanel final : public juce::Component, private juce::Timer {
 public:
-    explicit CompPanel(CompProcessor& p) : processor(p) {
+    static constexpr int height=1002;
+    explicit CompPanel(CompProcessor& p) : processor(p), clipPanel(p.state,p.clipWaveform) {
+        addAndMakeVisible(clipPanel);
         setLookAndFeel(&look);
         for(size_t i=0;i<knobs.size();++i) {
             auto& slider=knobs[i]; addAndMakeVisible(slider);
@@ -476,11 +561,12 @@ public:
             processor.updateHostDisplay(juce::AudioProcessor::ChangeDetails{}.withNonParameterStateChanged(true));
             if(sizeChanged) sizeChanged();
         };
-        setSize(980,830); startTimerHz(60);
+        setSize(980,height); startTimerHz(60);
     }
     ~CompPanel() override { stopTimer(); setLookAndFeel(nullptr); }
     std::function<void()> sizeChanged;
     void resized() override {
+        clipPanel.setBounds(16,800,948,162);
         sizeChoice.setBounds(750,10,180,26);
         const auto columns=controls::columns(shownModel);
         const int spacing=columns==5?180:190,width=columns==5?164:174;
@@ -547,8 +633,8 @@ public:
             g.drawText(controls::defaultsText(shownModel),100,647,780,24,juce::Justification::centred);
         }
         g.setColour(ink.withAlpha(.65f)); g.setFont(juce::FontOptions(11.f));
-        g.drawText(controls::modelName(shownModel)+" by Airwindows  /  Independent studio edition",32,796,710,24,juce::Justification::left);
-        g.drawText("STEREO  /  FLOAT / DOUBLE",700,796,248,24,juce::Justification::right);
+        g.drawText(controls::modelName(shownModel)+" by Airwindows  /  Independent studio edition",32,970,710,24,juce::Justification::left);
+        g.drawText("STEREO  /  FLOAT / DOUBLE",700,970,248,24,juce::Justification::right);
     }
 private:
     void bindModel(int model) {
@@ -625,6 +711,7 @@ private:
         const auto now=juce::Time::getMillisecondCounterHiRes();
         const auto elapsed=(now-lastMeterTime)*.001;
         lastMeterTime=now;
+        clipPanel.update(elapsed);
         const auto sequence=processor.meterSequence.load(std::memory_order_acquire);
         if(sequence!=lastMeterSequence) {
             lastMeterSequence=sequence; idleSeconds=0;
@@ -640,6 +727,7 @@ private:
     GainReductionMeter leftMeter{"LEFT"},rightMeter{"RIGHT"};
     CompProcessor& processor;
     style::Look look;
+    ClipperPanel clipPanel;
     std::array<juce::Slider,controls::maxParameters> knobs;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>,controls::maxParameters> attachments;
     juce::Slider inputSlider,outputSlider;
@@ -671,8 +759,8 @@ private:
     void applySize() {
         const float scale=processor.uiSize.load()==1?.75f:processor.uiSize.load()==3?1.25f:1.f;
         panel.setTransform(juce::AffineTransform::scale(scale));
-        panel.setBounds(0,0,980,830);
-        setSize(juce::roundToInt(980*scale),juce::roundToInt(830*scale));
+        panel.setBounds(0,0,980,CompPanel::height);
+        setSize(juce::roundToInt(980*scale),juce::roundToInt(CompPanel::height*scale));
     }
     CompProcessor& processor;
     CompPanel panel;

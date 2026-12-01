@@ -86,3 +86,12 @@ with the applicable JUCE license, including corresponding source obligations whe
 using AGPLv3, or use an appropriate commercial license. The wrapper's MIT license
 does not relicense JUCE. Retain the VST3 SDK notices bundled with JUCE.
 This is an independent adaptation, not an official Airwindows or JUCE product.
+
+## ADClip9
+
+ADClip9's original LinuxVST files are retained unchanged under
+`third_party/airwindows/ADClip9/` from the Airwindows MIT-licensed repository at
+commit `9ee15bc3f2d6461bdf2d7830c4544c71f300c341`. AirComp compiles the original
+float and double processing methods against standalone state in all three native
+output modes. The wrapper supplies deterministic initial noise seeds and a separate
+waveform display, which never writes to the audio path.

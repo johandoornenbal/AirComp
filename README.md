@@ -19,6 +19,23 @@ with playback stopped or at a quiet point to avoid a discontinuity and let the
 host update latency compensation. The plugin has its own identity and installs
 alongside AirEq; AirEq sessions and binaries are separate.
 
+## ADClip9 pre-clipper
+
+ADClip9 is an optional Airwindows stage between input trim and the selected
+compressor. It starts off. Boost and Match both range from 0 to 18 dB. Noise and
+Ceiling apply in all three modes. The DAW session saves the stage settings.
+
+- **Boosted Output** uses Boost to drive the clipper and keeps that gain in the output.
+- **Level-Matched Output** uses Match to drive the clipper and subtracts that same gain
+  in dB after clipping. It runs independently of the compressor's LUFS Match.
+- **Difference Only** uses Boost to drive the clipper and sends the native clipping
+  residue into the compressor.
+
+The scope overlays the driven input, clipped signal and their sample-aligned
+difference over roughly one third of a second in every mode. The difference includes the
+clipper's native waveform shaping. Enabling the clipper adds one sample of
+reported latency.
+
 ## Original controls and defaults
 
 All native controls retain the original 0–1 mappings, displayed as percentages.
