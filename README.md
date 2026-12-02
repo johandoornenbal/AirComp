@@ -157,7 +157,7 @@ continuous AGC or a limiter. Positive gain may exceed available headroom.
 Relearn after changing the source, native settings or wrapper trims.
 
 - **Match ON/OFF** applies or disables the selected model's saved adjustment.
-- **A: Original / B: Processed** compares untouched input with the processed path,
+- **Listen: Original / Listen: Processed** compares untouched input with the processed path,
   including trims and enabled compensation, using a 5 ms crossfade. Original and
   host bypass receive a one-sample delay for BeziComp/X2Buss to align with their
   original output stages. The native engine keeps running during Original A/B.
@@ -168,6 +168,24 @@ Changing model cancels incomplete learning and preserves the last successful
 result. Host bypass pauses measurement. Silent, short or failed measurements
 preserve the previous successful match. New instances open on Processed with
 matching enabled but unity compensation until learning succeeds.
+
+## Settings A/B and blind comparison
+
+Set up a sound and learn its LUFS match if desired, then click **Save A**.
+Repeat for **Save B**. Click **A** or **B** to switch between the snapshots.
+Each snapshot includes the selected compressor, all compressor settings and
+trims, the ADClip9 settings and enable switch, and each model's learned LUFS
+compensation and Match ON/OFF state.
+Saving to an occupied slot replaces that snapshot.
+
+With both slots saved, **Blind Compare** randomly assigns A and B to buttons
+**1** and **2** with equal odds for either assignment, then starts playback of
+slot **1**. The assignment stays fixed while you switch between the two
+numbered buttons. Only **1**, **2**, and **Reveal** are visible. **Reveal**
+restores the interface, highlights the active A/B slot, and keeps it playing.
+Each new blind session draws a fresh assignment.
+
+The DAW project saves both snapshots. Projects reopen in the normal view.
 
 ## Build, sign and install on your Mac
 
